@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Visit check</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<header>
+  <h1>Which home care claims will be refused?</h1>
+  <p>Checks each claim against your visit records before you bill, using the reasons Missouri has published. Nothing you paste leaves this browser, and it is gone when you close the page.</p>
+  <p class="early"><strong>Early version.</strong> Tested only on made-up visits, and not checked by a billing expert or the state. Use IDs without names, and only on a computer your agency allows for client records.</p>
+</header>
+<main>
+  <div class="stack">
+    <section aria-labelledby="h-t">
+      <h2 id="h-t">Fix before you bill</h2>
+      <p id="example" class="note" style="margin:0 0 12px">This is an example with made-up visits. <button class="quiet" id="new" style="color:var(--accent);text-decoration:underline">Start with your own</button></p>
+      <ul class="count" id="count"></ul>
+      <ul class="jobs" id="jobs"></ul>
+    </section>
+    <section aria-labelledby="h-u"><h2 id="h-u">Verified visits with no claim</h2><div id="unbilled"></div></section>
+    <section aria-labelledby="h-c" id="clash-box"><h2 id="h-c">Visits that overlap</h2><div id="clashes"></div></section>
+    <section aria-labelledby="h-o" id="open-box"><h2 id="h-o">Visits still not verified</h2><div id="open"></div></section>
+  </div>
+  <div class="stack">
+    <section aria-labelledby="h-1"><h2 id="h-1">1. Claims you plan to send</h2>
+      <label>Paste from your billing program or a spreadsheet<textarea id="t-claims" spellcheck="false" placeholder="Claim, Participant ID, Provider ID, Procedure, Modifier, Date of service, Units, Charge"></textarea></label>
+      <p class="note">The first line names the columns. Participant ID, provider ID, procedure, date and units are needed. Dates are month/day/year.</p>
+      <div id="r-claims" role="status"></div>
+    </section>
+    <section aria-labelledby="h-2"><h2 id="h-2">2. Visit records</h2>
+      <label>Paste the visit export<textarea id="t-visits" spellcheck="false" placeholder="Participant ID, Provider ID, Procedure, Modifier, Visit date, Start, End, Caregiver, Status, Manual edit"></textarea></label>
+      <p class="note">Participant ID, provider ID, procedure, date, start, end and status are needed. Use the state's own record if you can, because that is what the claim is checked against.</p>
+      <div id="r-visits" role="status"></div>
+    </section>
+    <section aria-labelledby="h-e"><h2 id="h-e">Visits with no manual edit</h2><div id="edits"></div></section>
+  </div>
+</main>
+<dialog id="dlg" aria-labelledby="dlg-h"><h2 id="dlg-h">Text to the caregiver</h2><textarea aria-label="Text to copy"></textarea><div class="row" style="margin-top:12px"><button class="main" id="dlg-copy">Copy</button><button data-close>Close</button></div></dialog>
+<script>/*SCRIPT*/</script>
+</body>
+</html>
