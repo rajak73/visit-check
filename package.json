@@ -1,0 +1,9 @@
+{
+  "name": "visit-check",
+  "version": "0.1.0",
+  "description": "Checks US home care claims against visit records before billing, using Missouri's published reasons for a refusal.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": { "test": "node --test test/*.test.js", "build": "node scripts/build.js", "simulate": "node scripts/simulate.js" },
+  "engines": { "node": ">=20" }
+}
