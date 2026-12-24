@@ -26,15 +26,19 @@
   </div>
   <div class="stack">
     <section aria-labelledby="h-1"><h2 id="h-1">1. Claims you plan to send</h2>
-      <label>Paste from your billing program or a spreadsheet<textarea id="t-claims" spellcheck="false" placeholder="Claim, Participant ID, Provider ID, Procedure, Modifier, Date of service, Units, Charge"></textarea></label>
-      <p class="note">The first line names the columns. Participant ID, provider ID, procedure, date and units are needed. Dates are month/day/year.</p>
+      <label>Paste from your billing program, or choose a file<textarea id="t-claims" spellcheck="false" placeholder="Claim, Participant ID, Provider ID, Procedure, Modifier, Date of service, Units, Charge"></textarea></label>
+      <div class="row" style="margin-top:10px"><button data-pick="claims">Choose a file</button></div><input type="file" id="f-claims" accept=".837,.x12,.edi,.txt,.dat,.csv,.tsv,.xlsx" hidden>
+      <p class="note">It reads the standard 837P claim file, Excel and CSV. Names, birth dates and addresses in an 837P file are left out.</p>
+      <p class="note">In a list, the first line names the columns. Participant ID, provider ID, procedure, date and units are needed. Dates are month/day/year.</p>
       <div id="r-claims" role="status"></div>
     </section>
     <section aria-labelledby="h-2"><h2 id="h-2">2. Visit records</h2>
-      <label>Paste the visit export<textarea id="t-visits" spellcheck="false" placeholder="Participant ID, Provider ID, Procedure, Modifier, Visit date, Start, End, Caregiver, Status, Manual edit"></textarea></label>
+      <label>Paste the visit export, or choose a file<textarea id="t-visits" spellcheck="false" placeholder="Participant ID, Provider ID, Procedure, Modifier, Visit date, Start, End, Caregiver, Status, Manual edit"></textarea></label>
+      <div class="row" style="margin-top:10px"><button data-pick="visits">Choose a file</button></div><input type="file" id="f-visits" accept=".csv,.tsv,.txt,.xlsx" hidden>
       <p class="note">Participant ID, provider ID, procedure, date, start, end and status are needed. Use the state's own record if you can, because that is what the claim is checked against.</p>
       <div id="r-visits" role="status"></div>
     </section>
+    <section aria-labelledby="h-w" id="worker-box"><h2 id="h-w">Problems by caregiver</h2><div class="scroll"><table><thead><tr><th scope="col">Caregiver</th><th scope="col">Visits</th><th scope="col">Not verified</th><th scope="col">Edited</th><th scope="col">Claims held</th></tr></thead><tbody id="workers"></tbody></table></div></section>
     <section aria-labelledby="h-e"><h2 id="h-e">Visits with no manual edit</h2><div id="edits"></div></section>
   </div>
 </main>
