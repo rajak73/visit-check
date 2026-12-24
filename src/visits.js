@@ -24,6 +24,7 @@ export function splitRows(text) {
 }
 export function day(v) {
   const s = String(v ?? '').trim().replace(/[T ]\d{1,2}:.*$/, ''); let y, m, d, x;
+  if (/^\d{5}(\.\d+)?$/.test(s)) { const n = Math.floor(Number(s)); return n >= 36526 && n < 73051 ? new Date((n - 25569) * DAY).toISOString().slice(0, 10) : null; } // a date cell from Excel
   if ((x = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s))) [, y, m, d] = x;
   else if ((x = /^(\d{1,2})[/-](\d{1,2})[/-](\d{2}|\d{4})$/.exec(s))) { [, m, d, y] = x; if (y.length === 2) y = `20${y}`; }
   else return null;
@@ -35,6 +36,7 @@ export const usDay = (d) => { const [y, m, x] = d.split('-'); return `${+m}/${+x
 
 // Minutes after midnight for 9:05, 09:05, 9:05 AM or 21:05. Null when unsure.
 export function clock(v) {
+  const f = /^\s*(?:0|\d{5})?(\.\d+)\s*$/.exec(String(v ?? '')); if (f) return Math.round(Number(`0${f[1]}`) * 1440) % 1440; // a time cell from Excel is a part of a day
   const x = /^(?:.*[T ])?(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap])?\.?m?\.?$/i.exec(String(v ?? '').trim()); if (!x) return null;
   let h = +x[1]; const m = +x[2]; if (m > 59) return null;
   if (x[3]) { if (h < 1 || h > 12) return null; h = (h % 12) + (x[3].toLowerCase() === 'p' ? 12 : 0); } else if (h > 23) return null;
@@ -188,3 +190,15 @@ export function askWorker(v) {
   const what = v.start === null ? 'no start time' : v.end === null ? 'no end time' : 'a time that needs checking';
   return `Hi${v.worker ? ` ${v.worker.split(/[ ,]+/)[0]}` : ''}, your visit on ${usDay(v.date)}${v.start !== null ? ` that began at ${time(v.start)}` : ''} has ${what}. Please call the office today with the right time. Don't text any details about the person you visited.`;
 }
+
+/** Whose visits cause the held claims, so that training goes to the right place. */
+export function byWorker(visits, results) {
+  const map = new Map(); const get = (n) => { const k = n || 'No name given'; if (!map.has(k)) map.set(k, { worker: k, visits: 0, open: 0, edited: 0, held: 0 }); return map.get(k); };
+  for (const v of visits) { if (v.accrued) continue; const w = get(v.worker); w.visits++; if (!v.verified) w.open++; if (v.edited) w.edited++; }
+  for (const r of results) if (KINDS[r.kind].hold) for (const n of new Set([...(r.waiting ?? []), ...(r.near ?? [])].map((v) => v.worker))) get(n).held++;
+  return [...map.values()].filter((w) => w.open || w.held || w.edited).sort((a, b) => b.held - a.held || b.open - a.open || b.edited - a.edited || a.worker.localeCompare(b.worker));
+}
+
+const KNOWN = new Set(Object.values(NAMES).flat());
+export const keepsColumn = (h) => KNOWN.has(clean(String(h ?? '')));
+export const headerScore = (row) => new Set(row.map((c) => clean(String(c ?? ''))).filter((c) => KNOWN.has(c))).size;

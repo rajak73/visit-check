@@ -102,15 +102,19 @@ th{color:var(--soft);font-weight:500}
   </div>
   <div class="stack">
     <section aria-labelledby="h-1"><h2 id="h-1">1. Claims you plan to send</h2>
-      <label>Paste from your billing program or a spreadsheet<textarea id="t-claims" spellcheck="false" placeholder="Claim, Participant ID, Provider ID, Procedure, Modifier, Date of service, Units, Charge"></textarea></label>
-      <p class="note">The first line names the columns. Participant ID, provider ID, procedure, date and units are needed. Dates are month/day/year.</p>
+      <label>Paste from your billing program, or choose a file<textarea id="t-claims" spellcheck="false" placeholder="Claim, Participant ID, Provider ID, Procedure, Modifier, Date of service, Units, Charge"></textarea></label>
+      <div class="row" style="margin-top:10px"><button data-pick="claims">Choose a file</button></div><input type="file" id="f-claims" accept=".837,.x12,.edi,.txt,.dat,.csv,.tsv,.xlsx" hidden>
+      <p class="note">It reads the standard 837P claim file, Excel and CSV. Names, birth dates and addresses in an 837P file are left out.</p>
+      <p class="note">In a list, the first line names the columns. Participant ID, provider ID, procedure, date and units are needed. Dates are month/day/year.</p>
       <div id="r-claims" role="status"></div>
     </section>
     <section aria-labelledby="h-2"><h2 id="h-2">2. Visit records</h2>
-      <label>Paste the visit export<textarea id="t-visits" spellcheck="false" placeholder="Participant ID, Provider ID, Procedure, Modifier, Visit date, Start, End, Caregiver, Status, Manual edit"></textarea></label>
+      <label>Paste the visit export, or choose a file<textarea id="t-visits" spellcheck="false" placeholder="Participant ID, Provider ID, Procedure, Modifier, Visit date, Start, End, Caregiver, Status, Manual edit"></textarea></label>
+      <div class="row" style="margin-top:10px"><button data-pick="visits">Choose a file</button></div><input type="file" id="f-visits" accept=".csv,.tsv,.txt,.xlsx" hidden>
       <p class="note">Participant ID, provider ID, procedure, date, start, end and status are needed. Use the state's own record if you can, because that is what the claim is checked against.</p>
       <div id="r-visits" role="status"></div>
     </section>
+    <section aria-labelledby="h-w" id="worker-box"><h2 id="h-w">Problems by caregiver</h2><div class="scroll"><table><thead><tr><th scope="col">Caregiver</th><th scope="col">Visits</th><th scope="col">Not verified</th><th scope="col">Edited</th><th scope="col">Claims held</th></tr></thead><tbody id="workers"></tbody></table></div></section>
     <section aria-labelledby="h-e"><h2 id="h-e">Visits with no manual edit</h2><div id="edits"></div></section>
   </div>
 </main>
@@ -144,6 +148,7 @@ function splitRows(text) {
 }
 function day(v) {
   const s = String(v ?? '').trim().replace(/[T ]\d{1,2}:.*$/, ''); let y, m, d, x;
+  if (/^\d{5}(\.\d+)?$/.test(s)) { const n = Math.floor(Number(s)); return n >= 36526 && n < 73051 ? new Date((n - 25569) * DAY).toISOString().slice(0, 10) : null; } // a date cell from Excel
   if ((x = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s))) [, y, m, d] = x;
   else if ((x = /^(\d{1,2})[/-](\d{1,2})[/-](\d{2}|\d{4})$/.exec(s))) { [, m, d, y] = x; if (y.length === 2) y = `20${y}`; }
   else return null;
@@ -155,6 +160,7 @@ const usDay = (d) => { const [y, m, x] = d.split('-'); return `${+m}/${+x}/${y}`
 
 // Minutes after midnight for 9:05, 09:05, 9:05 AM or 21:05. Null when unsure.
 function clock(v) {
+  const f = /^\s*(?:0|\d{5})?(\.\d+)\s*$/.exec(String(v ?? '')); if (f) return Math.round(Number(`0${f[1]}`) * 1440) % 1440; // a time cell from Excel is a part of a day
   const x = /^(?:.*[T ])?(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap])?\.?m?\.?$/i.exec(String(v ?? '').trim()); if (!x) return null;
   let h = +x[1]; const m = +x[2]; if (m > 59) return null;
   if (x[3]) { if (h < 1 || h > 12) return null; h = (h % 12) + (x[3].toLowerCase() === 'p' ? 12 : 0); } else if (h > 23) return null;
@@ -309,21 +315,151 @@ function askWorker(v) {
   return `Hi${v.worker ? ` ${v.worker.split(/[ ,]+/)[0]}` : ''}, your visit on ${usDay(v.date)}${v.start !== null ? ` that began at ${time(v.start)}` : ''} has ${what}. Please call the office today with the right time. Don't text any details about the person you visited.`;
 }
 
+/** Whose visits cause the held claims, so that training goes to the right place. */
+function byWorker(visits, results) {
+  const map = new Map(); const get = (n) => { const k = n || 'No name given'; if (!map.has(k)) map.set(k, { worker: k, visits: 0, open: 0, edited: 0, held: 0 }); return map.get(k); };
+  for (const v of visits) { if (v.accrued) continue; const w = get(v.worker); w.visits++; if (!v.verified) w.open++; if (v.edited) w.edited++; }
+  for (const r of results) if (KINDS[r.kind].hold) for (const n of new Set([...(r.waiting ?? []), ...(r.near ?? [])].map((v) => v.worker))) get(n).held++;
+  return [...map.values()].filter((w) => w.open || w.held || w.edited).sort((a, b) => b.held - a.held || b.open - a.open || b.edited - a.edited || a.worker.localeCompare(b.worker));
+}
+
+const KNOWN = new Set(Object.values(NAMES).flat());
+const keepsColumn = (h) => KNOWN.has(clean(String(h ?? '')));
+const headerScore = (row) => new Set(row.map((c) => clean(String(c ?? ''))).filter((c) => KNOWN.has(c))).size;
+
+// Reads claims from a standard US 837P file (X12 005010X222). Names, birth dates and addresses in it are never kept.
+
+
+const plainId = (v) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const x12Day = (v) => (/^\d{8}$/.test(v) && !Number.isNaN(Date.parse(`${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6)}`)) ? `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6)}` : null);
+const is837 = (text) => /^\s*ISA/.test(text);
+
+/** providerId: 'npi' takes the billing NPI, 'medicaid' the payer's own number for the provider, where the file has it. */
+function read837(text, providerId = 'npi') {
+  const src = text.replace(/^\s+/, ''); const fail = (error) => ({ items: [], bad: [], error });
+  if (!src.startsWith('ISA') || src.length < 106) return fail('This is not a complete claim file.');
+  const el = src[3], sub = src[104], end = src[105]; // the file names its own separators at fixed places in its first line
+  const segs = src.split(end).map((s) => s.trim().split(el)).filter((s) => s[0]);
+  if (!segs.some((s) => s[0] === 'ST' && s[1] === '837')) return fail('This file holds something other than claims.');
+  if (segs.some((s) => s[0] === 'GS' && !/X222/.test(s[8] ?? ''))) return fail('This is not an 837P professional claim file.');
+  const items = [], bad = []; let npi = '', payerNo = '', person = '', loop = '', claim = null, line = null; const ids = { npi: new Set(), medicaid: new Set() };
+  const close = () => { if (!line) return; const l = line; line = null; const where = `claim ${l.claim}, line ${l.no}`; const provider = providerId === 'medicaid' ? l.payerNo : l.npi;
+    if (!l.unit) { bad.push({ row: where, why: 'not billed in units' }); return; }
+    if (!Number.isInteger(l.units) || l.units < 1) { bad.push({ row: where, why: 'units not understood' }); return; } if (!l.from || l.to < l.from) { bad.push({ row: where, why: 'date not understood' }); return; }
+    if (!l.person) { bad.push({ row: where, why: 'no participant ID' }); return; } if (!provider) { bad.push({ row: where, why: `no ${providerId === 'medicaid' ? 'Medicaid number' : 'NPI'} for the provider` }); return; }
+    items.push({ claim: `${l.claim}-${l.no}`, person: l.person, provider, service: l.service, from: l.from, to: l.to, units: l.units, amount: l.amount, row: where }); };
+  for (const s of segs) {
+    const [tag] = s;
+    if (tag === 'HL') { close(); claim = null; loop = s[3]; if (loop === '20') { npi = ''; payerNo = ''; person = ''; } if (loop === '22') person = ''; }
+    else if (tag === 'NM1') { if (claim) { claim.at = s[1]; } else if (s[1] === '85') { npi = s[8] === 'XX' ? plainId(s[9]) : ''; loop = '85'; } else if (s[1] === 'IL') { person = plainId(s[9]); loop = 'IL'; } else if (s[1] === 'PR') loop = 'PR'; else loop = s[1]; }
+    // The payer's number for the billing provider sits with the payer. A claim-level one belongs to the worker or site, so it is not used.
+    else if (tag === 'REF' && s[1] === 'G2' && !claim && loop === 'PR') payerNo = plainId(s[2]);
+    else if (tag === 'CLM') { close(); claim = { id: s[1], from: null, to: null, no: 0 }; }
+    else if (tag === 'LX') { close(); if (claim) claim.no = s[1]; }
+    else if (tag === 'SV1' && claim) { close(); const [kind, code, ...mods] = (s[1] ?? '').split(sub); line = { claim: claim.id, no: claim.no, person, npi, payerNo, service: kind === 'HC' ? service(code, mods.slice(0, 4).filter((m) => /^[A-Z0-9]{2}$/i.test(m)).join(' ')) : plainId(code), amount: s[2] === undefined || s[2] === '' ? null : Number(s[2]), unit: s[3] === 'UN', units: Number(s[4]), from: null, to: null }; if (npi) ids.npi.add(npi); if (payerNo) ids.medicaid.add(payerNo); }
+    else if (tag === 'DTP' && s[1] === '472' && line) { const [a, b] = (s[3] ?? '').split('-'); line.from = x12Day(a ?? ''); line.to = s[2] === 'RD8' ? x12Day(b ?? '') : line.from; }
+    else if (tag === 'SE') { close(); claim = null; }
+  }
+  close(); if (!items.length && !bad.length) return fail('No claim lines were found in this file.');
+  return { items, bad, error: '', ids: { npi: [...ids.npi], medicaid: [...ids.medicaid] } };
+}
+
+// Turns the files people already have into rows: Excel (.xlsx), CSV and text. Nothing is uploaded.
+
+
+const LIMIT = 30 * 1024 * 1024; // a sheet larger than this once unpacked is refused, so a bad file can't freeze the page
+const text = (b) => new TextDecoder().decode(b);
+const plain = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#x([0-9a-f]+);/gi, (_, h) => char(parseInt(h, 16))).replace(/&#(\d+);/g, (_, n) => char(+n)).replace(/&amp;/g, '&');
+const char = (n) => (n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '');
+
+async function unpack(bytes) {
+  let size = 0; const parts = []; const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  for (;;) { const { done, value } = await reader.read(); if (done) break; size += value.length; if (size > LIMIT) { await reader.cancel(); throw new Error('This file is too large to read here. Export a shorter period.'); } parts.push(value); }
+  const out = new Uint8Array(size); let at = 0; for (const p of parts) { out.set(p, at); at += p.length; } return out;
+}
+
+/** The files inside a zip, found through the list at its end. */
+function zipList(bytes) {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); let end = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) if (v.getUint32(i, true) === 0x06054b50) { end = i; break; }
+  if (end < 0) throw new Error('This Excel file is damaged or locked with a password. Save it again without one.');
+  const files = new Map(); let at = v.getUint32(end + 16, true);
+  for (let n = v.getUint16(end + 10, true); n > 0 && v.getUint32(at, true) === 0x02014b50; n--) {
+    const nameLength = v.getUint16(at + 28, true); const start = v.getUint32(at + 42, true);
+    files.set(text(bytes.subarray(at + 46, at + 46 + nameLength)), { method: v.getUint16(at + 10, true), size: v.getUint32(at + 20, true), start });
+    at += 46 + nameLength + v.getUint16(at + 30, true) + v.getUint16(at + 32, true);
+  }
+  return { files, async read(name) { const f = files.get(name); if (!f) return ''; const from = f.start + 30 + v.getUint16(f.start + 26, true) + v.getUint16(f.start + 28, true); const raw = bytes.subarray(from, from + f.size); return text(f.method === 0 ? raw : await unpack(raw)); } };
+}
+
+const column = (ref) => { let n = 0; for (const c of /^[A-Z]+/.exec(ref)?.[0] ?? '') n = n * 26 + c.charCodeAt(0) - 64; return n - 1; };
+const inner = (xml) => plain([...xml.matchAll(/<(?:\w+:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?t>/g)].map((m) => m[1]).join(''));
+
+/** Every sheet that has rows, in the order of the workbook's file names. */
+async function readXlsx(bytes) {
+  const zip = zipList(bytes); const names = [...zip.files.keys()].filter((n) => /^xl\/worksheets\/[^/]+\.xml$/.test(n)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  if (!names.length) throw new Error('No sheet was found in this file. Is it an Excel .xlsx file?');
+  const shared = [...(await zip.read('xl/sharedStrings.xml')).matchAll(/<(?:\w+:)?si>([\s\S]*?)<\/(?:\w+:)?si>/g)].map((m) => inner(m[1])); const sheets = [];
+  for (const name of names) {
+    const rows = [];
+    for (const r of (await zip.read(name)).matchAll(/<(?:\w+:)?row\b([^>]*[^/])?>([\s\S]*?)<\/(?:\w+:)?row>/g)) {
+      const place = Number(/\br="(\d+)"/.exec(r[1] ?? '')?.[1]) - 1; while (rows.length < place && rows.length < 50000) rows.push([]); // keeps the file's own row numbers
+      const row = []; let next = 0;
+      for (const c of r[2].matchAll(/<(?:\w+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?c>)/g)) {
+        const ref = /\br="([A-Z]+)\d+"/.exec(c[1])?.[1]; const at = ref ? column(ref) : next; next = at + 1; if (at > 200) continue;
+        const type = /\bt="(\w+)"/.exec(c[1])?.[1]; const v = /<(?:\w+:)?v>([\s\S]*?)<\/(?:\w+:)?v>/.exec(c[2] ?? '')?.[1];
+        row[at] = (type === 's' ? shared[Number(v)] ?? '' : type === 'inlineStr' ? inner(c[2] ?? '') : plain(v ?? '')).trim();
+      }
+      const full = Array.from(row, (x) => x ?? ''); while (full.length && !full.at(-1)) full.pop(); rows.push(full);
+    }
+    if (rows.some((x) => x.length)) sheets.push(rows);
+  }
+  return sheets;
+}
+
+function decode(bytes) {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes); if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
+  if (bytes.length > 3 && bytes[1] === 0 && bytes[3] === 0) return new TextDecoder('utf-16le').decode(bytes);
+  return text(bytes);
+}
+
+/** Returns a list of sheets, each a list of rows. */
+async function readFile(name, bytes) {
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) return readXlsx(bytes);
+  if (bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new Error('This is an old .xls file or one with a password. Open it in Excel and save it as .xlsx.');
+  if (bytes[0] === 0x25 && bytes[1] === 0x50) throw new Error('A PDF can\'t be read here. Export the same report as Excel.');
+  const s = decode(bytes); if (/^\s*<(\?xml|html|!doctype)/i.test(s)) throw new Error('This is a web page or XML, not a list. Export it as Excel or CSV.');
+  const { rows, unclosed } = splitRows(s); if (unclosed) throw new Error('A quote mark is opened and never closed, so the rows can\'t be told apart.'); return [rows];
+}
+
+const quote = (c) => (/[",\n\r\t]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c);
+/** The best sheet as text to check, starting at its column names and holding only the columns the tool uses. score(row) counts known names. */
+function toText(sheets, score, keeps) {
+  let best = null; for (const rows of sheets) rows.slice(0, 30).forEach((r, i) => { const n = score(r); if (n > (best?.n ?? 1)) best = { n, rows: rows.slice(i) }; });
+  if (!best) throw new Error('No line with column names was found in this file.');
+  const cols = best.rows[0].map((h, i) => (keeps(h) ? i : -1)).filter((i) => i >= 0);
+  // Excel can store 58.5 as 58.499999999999996.
+  const tidy = (c) => (/^-?\d+\.\d{7,}$/.test(c) ? String(Number(Number(c).toFixed(6))) : c);
+  return best.rows.map((r) => cols.map((i) => quote(tidy(r[i] ?? ''))).join(',')).filter((l) => /[^,]/.test(l)).join('\n');
+}
+
+
+
 
 
 const $ = (s, root = document) => root.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const money = (n) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-let example = true; let texts = [];
+let example = true; let texts = []; let claimFile = null; // what was read from an 837P file, without any names
 const notes = (r, what) => (r.error ? (r.error === 'Nothing to read yet.' ? '' : `<p class="banner fail" style="margin-top:12px">${esc(r.error)}</p>`)
-  : `<p class="note">${r.items.length} ${what} read.</p>${r.bad.length ? `<p class="banner unknown" style="margin-top:12px">${r.bad.length} left out: ${r.bad.slice(0, 5).map((b) => `line ${b.row}, ${esc(b.why)}`).join('; ')}${r.bad.length > 5 ? '; and more' : ''}.</p>` : ''}`);
+  : `<p class="note">${r.items.length} ${what} read.</p>${r.bad.length ? `<p class="banner unknown" style="margin-top:12px">${r.bad.length} left out: ${r.bad.slice(0, 5).map((b) => `${typeof b.row === 'number' ? `line ${b.row}` : esc(b.row)}, ${esc(b.why)}`).join('; ')}${r.bad.length > 5 ? '; and more' : ''}.</p>` : ''}`);
 const line = (v) => `<strong>${usDay(v.date)}</strong>, ${v.start === null ? 'no start' : time(v.start)} to ${v.end === null ? 'no end' : time(v.end)}, participant ${esc(v.person)}, ${esc(v.service)}${v.worker ? `, ${esc(v.worker)}` : ''}`;
 const button = (v) => { texts.push(askWorker(v)); return `<button data-text="${texts.length - 1}">Text ${esc(v.worker || 'the caregiver')}</button>`; };
 
 function draw() {
-  const claims = readClaims($('#t-claims').value), visits = readVisits($('#t-visits').value); texts = [];
-  $('#r-claims').innerHTML = notes(claims, 'claims'); $('#r-visits').innerHTML = notes(visits, 'visits');
+  const visits = readVisits($('#t-visits').value), claims = claimFile ? fromFile(visits.items) : readClaims($('#t-claims').value); texts = [];
+  $('#r-claims').innerHTML = notes(claims, claimFile ? 'claim lines' : 'claims'); $('#r-visits').innerHTML = notes(visits, 'visits');
   $('#example').hidden = !example;
   const both = claims.items.length > 0 && !visits.error;
   const out = check(both ? claims.items : [], visits.items); const list = todo(out.results); const hold = list.filter((r) => KINDS[r.kind].hold);
@@ -331,17 +467,34 @@ function draw() {
   $('#count').innerHTML = [[hold.length, 'to hold back'], ...(priced.length ? [[money(priced.reduce((s, r) => s + r.amount, 0)), 'in those claims']] : []), [out.results.length - list.length, 'match']].map(([n, l]) => `<li><strong>${n}</strong>${l}</li>`).join('');
   $('#jobs').innerHTML = list.map((r) => { const k = KINDS[r.kind]; const ask = (r.waiting ?? []).slice(0, 3).map(button).join('');
     return `<li class="job"><h3>${esc(r.claim || `Line ${r.row}`)}<span class="tag ${k.tone}">${k.tag}</span></h3><p class="who">Participant ${esc(r.person)}, ${esc(r.service)}, ${usDay(r.from)}${r.to !== r.from ? ` to ${usDay(r.to)}` : ''}${r.amount !== null ? `, ${money(r.amount)}` : ''}</p><p>${esc(k.say(r))} ${esc(nextOf(r))}</p>${k.reason ? `<p class="who">Missouri's words: "${k.reason}"</p>` : ''}${ask ? `<div class="row">${ask}</div>` : ''}</li>`; }).join('')
-    || `<li class="job"><p>${!claims.items.length ? 'Paste your claims to start.' : !both ? 'Now paste the visit records.' : 'Every claim matches its visits.'}</p></li>`;
+    || `<li class="job"><p>${!claims.items.length ? 'Add your claims to start.' : !both ? 'Now add the visit records.' : 'Every claim matches its visits.'}</p></li>`;
   $('#unbilled').innerHTML = both ? out.unbilled.map((v) => `<div class="ask"><p>${line(v)}. ${plural(unitsOf(v), 'unit')}.</p></div>`).join('') || '<p class="note" style="margin:0">None.</p>' : '<p class="note" style="margin:0">Shown once both lists are in.</p>';
   $('#clash-box').hidden = !out.clashes.length;
   $('#clashes').innerHTML = out.clashes.map((c) => `<div class="ask"><p>${c.kind === 'worker' ? `${esc(c.a.worker)} is in two places at once.` : 'The same person has the same service twice at one time.'}<br>${line(c.a)}<br>${line(c.b)}</p></div>`).join('');
   $('#open-box').hidden = !both || !out.open.length;
   $('#open').innerHTML = out.open.map((v) => `<div class="ask"><p>${line(v)}. Status "${esc(v.statusText || 'blank')}".</p>${button(v)}</div>`).join('');
+  const team = both ? byWorker(visits.items, out.results) : []; $('#worker-box').hidden = !team.length;
+  $('#workers').innerHTML = team.map((w) => `<tr><td>${esc(w.worker)}</td><td>${w.visits}</td><td>${w.open}</td><td>${w.edited}</td><td>${w.held}</td></tr>`).join('');
   const e = out.edits;
   $('#edits').innerHTML = e.share === null || visits.has?.edited === undefined ? '<p class="note" style="margin:0">Add a column called "Manual edit" to see this.</p>' : `<p style="margin:0"><strong>${e.share}%</strong>, ${e.clean} of ${e.all} verified visits</p><div class="bar${e.share < GOAL ? ' low' : ''}"><i style="width:${e.share}%"></i><b style="left:${GOAL}%"></b></div><p class="bar-note"><span></span><span>Federal goal for states: ${GOAL}%</span></p>`;
 }
-for (const s of ['#t-claims', '#t-visits']) $(s).addEventListener('input', draw);
-$('#new').addEventListener('click', () => { example = false; $('#t-claims').value = $('#t-visits').value = ''; draw(); $('#t-claims').focus(); });
+/** A claim file can carry an NPI and a Medicaid number. The one your visit records use is the one to compare. */
+function fromFile(visits) { const have = new Set(visits.map((v) => v.provider)); const { npi, medicaid } = claimFile; return !medicaid.error && medicaid.ids.medicaid.some((x) => have.has(x)) && !npi.ids.npi.some((x) => have.has(x)) ? medicaid : npi; }
+function take837(text) { const npi = read837(text, 'npi'); claimFile = npi.error ? null : { npi, medicaid: read837(text, 'medicaid') }; $('#t-claims').value = ''; draw(); if (npi.error) $('#r-claims').innerHTML = notes(npi, ''); }
+const start = () => { if (example) { example = false; claimFile = null; $('#t-claims').value = $('#t-visits').value = ''; } };
+async function takeFile(kind, file) {
+  try {
+    if (file.size > 20 * 1024 * 1024) throw new Error('This file is over 20 MB. Export a shorter period.');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes[0] === 0x49 && is837(decode(bytes.subarray(0, 200)))) { if (kind !== 'claims') throw new Error('This is a claim file. Add it under step 1.'); start(); take837(decode(bytes)); return; }
+    const text = toText(await readFile(file.name, bytes), headerScore, keepsColumn); start(); if (kind === 'claims') claimFile = null; $(`#t-${kind}`).value = text; draw();
+  } catch (e) { $(`#r-${kind}`).innerHTML = notes({ error: e.message }, ''); }
+}
+$('#t-claims').addEventListener('input', () => { claimFile = null; if (is837($('#t-claims').value)) { const s = $('#t-claims').value; if (example) start(); take837(s); } else draw(); });
+$('#t-visits').addEventListener('input', draw);
+for (const k of ['claims', 'visits']) $(`#f-${k}`).addEventListener('change', async (e) => { const f = e.target.files[0]; if (f) await takeFile(k, f); e.target.value = ''; });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-pick]'); if (b) $(`#f-${b.dataset.pick}`).click(); });
+$('#new').addEventListener('click', () => { example = false; claimFile = null; $('#t-claims').value = $('#t-visits').value = ''; draw(); $('#t-claims').focus(); });
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-text]'); if (b) { $('#dlg textarea').value = texts[b.dataset.text]; $('#dlg-copy').textContent = 'Copy'; $('#dlg').showModal(); } });
 $('#dlg').addEventListener('click', async (e) => {
   if (e.target.closest('[data-close]')) $('#dlg').close();
