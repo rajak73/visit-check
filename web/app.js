@@ -37,6 +37,8 @@ function draw() {
 function fromFile(visits) { const have = new Set(visits.map((v) => v.provider)); const { npi, medicaid } = claimFile; return !medicaid.error && medicaid.ids.medicaid.some((x) => have.has(x)) && !npi.ids.npi.some((x) => have.has(x)) ? medicaid : npi; }
 function take837(text) { const npi = read837(text, 'npi'); claimFile = npi.error ? null : { npi, medicaid: read837(text, 'medicaid') }; $('#t-claims').value = ''; draw(); if (npi.error) $('#r-claims').innerHTML = notes(npi, ''); }
 const start = () => { if (example) { example = false; claimFile = null; $('#t-claims').value = $('#t-visits').value = ''; } };
+/** Pasting over the example clears the other half of it too, so that made-up visits never mix with real ones. */
+function own(kind) { const v = $(`#t-${kind}`).value; if (example && !v.includes(EXAMPLE[kind].split('\n')[1])) { start(); $(`#t-${kind}`).value = v; } draw(); }
 async function takeFile(kind, file) {
   try {
     if (file.size > 20 * 1024 * 1024) throw new Error('This file is over 20 MB. Export a shorter period.');
@@ -45,8 +47,8 @@ async function takeFile(kind, file) {
     const text = toText(await readFile(file.name, bytes), headerScore, keepsColumn); start(); if (kind === 'claims') claimFile = null; $(`#t-${kind}`).value = text; draw();
   } catch (e) { $(`#r-${kind}`).innerHTML = notes({ error: e.message }, ''); }
 }
-$('#t-claims').addEventListener('input', () => { claimFile = null; if (is837($('#t-claims').value)) { const s = $('#t-claims').value; if (example) start(); take837(s); } else draw(); });
-$('#t-visits').addEventListener('input', draw);
+$('#t-claims').addEventListener('input', () => { claimFile = null; if (is837($('#t-claims').value)) { const s = $('#t-claims').value; if (example) start(); take837(s); } else own('claims'); });
+$('#t-visits').addEventListener('input', () => own('visits'));
 for (const k of ['claims', 'visits']) $(`#f-${k}`).addEventListener('change', async (e) => { const f = e.target.files[0]; if (f) await takeFile(k, f); e.target.value = ''; });
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-pick]'); if (b) $(`#f-${b.dataset.pick}`).click(); });
 $('#new').addEventListener('click', () => { example = false; claimFile = null; $('#t-claims').value = $('#t-visits').value = ''; draw(); $('#t-claims').focus(); });
