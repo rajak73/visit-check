@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { EXAMPLE } from './example.js';
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const plain = (code) => code.replace(/^import .*;$/gm, '').replace(/^export /gm, '');
-const script = `(() => {\n'use strict';\nconst EXAMPLE = ${JSON.stringify(EXAMPLE)};\n${['src/visits.js', 'web/app.js'].map((f) => plain(read(f))).join('\n')}\n})();`;
+const script = `(() => {\n'use strict';\nconst EXAMPLE = ${JSON.stringify(EXAMPLE)};\n${['src/visits.js', 'src/x12.js', 'src/files.js', 'web/app.js'].map((f) => plain(read(f))).join('\n')}\n})();`;
 if (/<\/script/i.test(script)) throw new Error('The code would close its own script tag.');
 const page = read('web/index.html').replace('/*STYLE*/', () => read('web/style.css')).replace('/*SCRIPT*/', () => script);
 mkdirSync(new URL('../dist/', import.meta.url), { recursive: true });
