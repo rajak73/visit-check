@@ -1,6 +1,6 @@
 {
   "name": "visit-check",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Checks US home care claims against visit records before billing, using Missouri's published reasons for a refusal.",
   "type": "module",
   "license": "MIT",
