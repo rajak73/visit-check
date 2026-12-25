@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clock, time, day, service, readClaims, readVisits, unitsOf, check, todo, KINDS, nextOf, askWorker, leftover } from '../src/visits.js';
+import { clock, time, day, service, readClaims, readVisits, unitsOf, check, todo, KINDS, nextOf, askWorker, leftover, rates } from '../src/visits.js';
 
 const C = 'Claim,Participant ID,Provider ID,Procedure,Modifier,From,To,Units,Charge';
 const V = 'Participant ID,Provider ID,Procedure,Modifier,Date,Start,End,Caregiver,Status,Edited,Reason code';
@@ -20,6 +20,17 @@ test('units are whole 15 minutes in each visit, rounded down', () => {
 });
 test('a matching claim is ready, with modifiers in any order', () => {
   assert.deepEqual(kinds(run(claim({ m: 'U2 U1' }), visit({ m: 'U1:U2' }))), ['ready']); assert.equal(service('t1019', ''), 'T1019');
+});
+test('a modifier written in the procedure cell still matches', () => {
+  for (const c of ['T1019:U4', 'T1019-U4', 'T1019 U4']) assert.deepEqual(kinds(run(claim({ m: 'U4' }), visit({ c }))), ['ready'], c);
+  assert.equal(service('T1019:U4', 'U1'), 'T1019 U1 U4'); assert.equal(service('T-1019', ''), 'T1019');
+});
+test('column names below a title are found', () => {
+  const v = readVisits(`Visit export\nDecember 2026\n${V}\n${visit()}`); assert.equal(v.error, ''); assert.deepEqual(v.items.map((x) => x.row), [4]);
+});
+test('unbilled units are valued at the median charge per unit in the claims', () => {
+  const lines = [claim({ a: 24 }), claim({ n: 'A2', a: 28 }), claim({ n: 'A3', u: 2, a: 20 }), claim({ n: 'A4', c: 'S5130', a: '' })];
+  assert.deepEqual([...rates(readClaims([C, ...lines].join('\n')).items)], [['T1019', 7]]);
 });
 test('several visits on a day, and a claim over several days, add up', () => {
   assert.deepEqual(kinds(run(claim({ u: 8 }), `${visit()}\n${visit({ s: '1:00 PM', e: '2:00 PM' })}`)), ['ready']);
