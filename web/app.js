@@ -1,4 +1,4 @@
-import { readClaims, readVisits, check, todo, KINDS, nextOf, askWorker, unitsOf, usDay, time, GOAL, byWorker, keepsColumn, headerScore } from '../src/visits.js';
+import { readClaims, readVisits, check, todo, KINDS, nextOf, rates, askWorker, unitsOf, usDay, time, GOAL, byWorker, keepsColumn, headerScore } from '../src/visits.js';
 import { read837, is837 } from '../src/x12.js';
 import { readFile, decode, toText } from '../src/files.js';
 
@@ -16,14 +16,24 @@ function draw() {
   const visits = readVisits($('#t-visits').value), claims = claimFile ? fromFile(visits.items) : readClaims($('#t-claims').value); texts = [];
   $('#r-claims').innerHTML = notes(claims, claimFile ? 'claim lines' : 'claims'); $('#r-visits').innerHTML = notes(visits, 'visits');
   $('#example').hidden = !example;
+  document.querySelector('main').classList.toggle('fresh', !example && !(claims.items.length && visits.items.length));
   const both = claims.items.length > 0 && !visits.error;
   const out = check(both ? claims.items : [], visits.items); const list = todo(out.results); const hold = list.filter((r) => KINDS[r.kind].hold);
   const priced = hold.filter((r) => r.amount !== null);
-  $('#count').innerHTML = [[hold.length, 'to hold back'], ...(priced.length ? [[money(priced.reduce((s, r) => s + r.amount, 0)), 'in those claims']] : []), [out.results.length - list.length, 'match']].map(([n, l]) => `<li><strong>${n}</strong>${l}</li>`).join('');
+  const rate = rates(claims.items); const worth = (v) => unitsOf(v) * (rate.get(v.service) ?? 0);
+  const unbilled = both ? out.unbilled.reduce((s, v) => s + worth(v), 0) : 0;
+  $('#count').innerHTML = [[hold.length, 'to hold back'],
+    ...(priced.length ? [[money(priced.reduce((s, r) => s + r.amount, 0)), 'in those claims']] : []),
+    [out.results.length - list.length, 'match'], ...(unbilled ? [[money(unbilled), 'in visits not billed']] : []),
+  ].map(([n, l]) => `<li><strong>${n}</strong>${l}</li>`).join('');
   $('#jobs').innerHTML = list.map((r) => { const k = KINDS[r.kind]; const ask = (r.waiting ?? []).slice(0, 3).map(button).join('');
     return `<li class="job"><h3>${esc(r.claim || `Line ${r.row}`)}<span class="tag ${k.tone}">${k.tag}</span></h3><p class="who">Participant ${esc(r.person)}, ${esc(r.service)}, ${usDay(r.from)}${r.to !== r.from ? ` to ${usDay(r.to)}` : ''}${r.amount !== null ? `, ${money(r.amount)}` : ''}</p><p>${esc(k.say(r))} ${esc(nextOf(r))}</p>${k.reason ? `<p class="who">Missouri's words: "${k.reason}"</p>` : ''}${ask ? `<div class="row">${ask}</div>` : ''}</li>`; }).join('')
     || `<li class="job"><p>${!claims.items.length ? 'Add your claims to start.' : !both ? 'Now add the visit records.' : 'Every claim matches its visits.'}</p></li>`;
-  $('#unbilled').innerHTML = both ? out.unbilled.map((v) => `<div class="ask"><p>${line(v)}. ${plural(unitsOf(v), 'unit')}.</p></div>`).join('') || '<p class="note" style="margin:0">None.</p>' : '<p class="note" style="margin:0">Shown once both lists are in.</p>';
+  const value = (v) => (worth(v) ? `, about ${money(worth(v))} at your claim rates` : '');
+  $('#unbilled').innerHTML = both
+    ? out.unbilled.map((v) => `<div class="ask"><p>${line(v)}. ${plural(unitsOf(v), 'unit')}${value(v)}.</p></div>`).join('')
+      || '<p class="note" style="margin:0">None.</p>'
+    : '<p class="note" style="margin:0">Shown once both lists are in.</p>';
   $('#clash-box').hidden = !out.clashes.length;
   $('#clashes').innerHTML = out.clashes.map((c) => `<div class="ask"><p>${c.kind === 'worker' ? `${esc(c.a.worker)} is in two places at once.` : 'The same person has the same service twice at one time.'}<br>${line(c.a)}<br>${line(c.b)}</p></div>`).join('');
   $('#open-box').hidden = !both || !out.open.length;
@@ -51,7 +61,7 @@ $('#t-claims').addEventListener('input', () => { claimFile = null; if (is837($('
 $('#t-visits').addEventListener('input', () => own('visits'));
 for (const k of ['claims', 'visits']) $(`#f-${k}`).addEventListener('change', async (e) => { const f = e.target.files[0]; if (f) await takeFile(k, f); e.target.value = ''; });
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-pick]'); if (b) $(`#f-${b.dataset.pick}`).click(); });
-$('#new').addEventListener('click', () => { example = false; claimFile = null; $('#t-claims').value = $('#t-visits').value = ''; draw(); $('#t-claims').focus(); });
+$('#new').addEventListener('click', () => { start(); draw(); $('#t-claims').focus(); });
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-text]'); if (b) { $('#dlg textarea').value = texts[b.dataset.text]; $('#dlg-copy').textContent = 'Copy'; $('#dlg').showModal(); } });
 $('#dlg').addEventListener('click', async (e) => {
   if (e.target.closest('[data-close]')) $('#dlg').close();
