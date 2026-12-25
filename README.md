@@ -24,7 +24,7 @@ Client records are protected by law. Use this only on a computer your agency all
 - Claims with no visit, or with a visit that isn't verified yet.
 - A participant ID, provider ID, service code or date that differs between the claim and the visit.
 - More units than the visits hold, and two claims on the same visits.
-- Verified visits that nobody billed.
+- Verified visits that nobody billed, and what they are worth at the charge per unit in your own claims.
 - A caregiver in two places at once.
 - Which caregivers' visits hold up claims, so that training goes to the right place.
 - The share of visits with no manual edit, against the federal goal of 95%.
