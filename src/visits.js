@@ -45,7 +45,12 @@ export function clock(v) {
 export const time = (m) => `${((Math.floor(m / 60) % 24) + 11) % 12 + 1}:${String(m % 60).padStart(2, '0')} ${Math.floor(m / 60) % 24 < 12 ? 'AM' : 'PM'}`;
 const id = (v) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const mods = (v) => String(v ?? '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean).sort().join(' ');
-export const service = (code, m) => [id(code), mods(m)].filter(Boolean).join(' ');
+// A modifier can share the cell with the code: "T1019:U4", "T1019-U4" and "T1019 U4" are T1019 with U4.
+export function service(code, m) {
+  const [head, ...tail] = String(code ?? '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+  const split = tail.length > 0 && tail.every((x) => x.length === 2);
+  return [split ? head : id(code), mods(`${split ? tail.join(' ') : ''} ${m ?? ''}`)].filter(Boolean).join(' ');
+}
 
 const NAMES = {
   claim: ['claim', 'claim id', 'claim number', 'claim no', 'icn', 'line'],
@@ -70,12 +75,17 @@ function readList(text, wanted, needed, build) {
   const { rows, unclosed } = splitRows(text);
   if (!rows.length) return { items: [], bad: [], error: 'Nothing to read yet.' };
   if (unclosed) return { items: [], bad: [], error: 'A quote mark is opened and never closed, so the rows can\'t be told apart.' };
-  const h = rows[0].map(clean), at = {}, used = new Set();
+  // A report can have a title or a date range above its column names.
+  const top = rows.slice(0, 30).reduce((best, r, i) => (headerScore(r) > headerScore(rows[best]) ? i : best), 0);
+  const h = rows[top].map(clean), at = {}, used = new Set();
   for (const k of wanted) for (const n of NAMES[k]) { const i = h.findIndex((x, j) => x === n && !used.has(j)); if (i >= 0) { at[k] = i; used.add(i); break; } }
   const missing = needed.filter((k) => at[k] === undefined);
   if (missing.length) return { items: [], bad: [], error: `The first line must name the columns. Missing: ${missing.map((k) => SAY[k]).join(', ')}.` };
   const items = [], bad = [];
-  rows.slice(1).forEach((r, i) => { const out = build((k) => (at[k] === undefined ? '' : r[at[k]] ?? '')); if (typeof out === 'string') bad.push({ row: i + 2, why: out }); else items.push({ ...out, row: i + 2 }); });
+  rows.slice(top + 1).forEach((r, i) => {
+    const out = build((k) => (at[k] === undefined ? '' : r[at[k]] ?? '')); const row = top + i + 2;
+    if (typeof out === 'string') bad.push({ row, why: out }); else items.push({ ...out, row });
+  });
   return { items, bad, error: '', has: at };
 }
 
@@ -169,19 +179,26 @@ function clashes(visits) {
 function edits(visits) { const v = visits.filter((x) => x.verified && !x.accrued); return { all: v.length, clean: v.filter((x) => !x.edited).length, share: v.length ? Math.floor((1000 * v.filter((x) => !x.edited).length) / v.length) / 10 : null }; }
 
 const u = (n) => `${n} unit${n === 1 ? '' : 's'}`;
+const NOT_FOUND = 'Verified Visit not found for the procedure code and date range';
 const dates = (l) => [...new Set(l.map((v) => usDay(v.date)))].join(', ');
 export const KINDS = {
-  none: { order: 1, hold: true, tag: 'No visit', tone: 'fail', reason: 'Verified Visit not found for the procedure code and date range', say: () => 'There is no visit record for this person, service and date.', next: 'Check that the visit happened and was sent. If it did not happen, don\'t bill it.' },
-  notVerified: { order: 1, hold: true, tag: 'Not verified', tone: 'fail', reason: 'Verified Visit not found for the procedure code and date range', say: (r) => `Verified visits cover ${r.got} of ${u(r.asked)}. ${r.waiting.length === 1 ? 'One visit is' : `${r.waiting.length} visits are`} not verified: ${r.waiting.map((v) => `${usDay(v.date)} ("${v.statusText || 'blank'}"${v.minutes === null ? `, no ${v.start === null ? 'start' : 'end'} time` : ''})`).join(', ')}.`, next: 'Clear the visit, wait until it shows as verified, then bill.' },
-  service: { order: 1, hold: true, tag: 'Different service', tone: 'fail', reason: 'Verified Visit not found for the procedure code and date range', say: (r) => `The claim says ${r.service}. The visit on ${dates(r.near)} says ${[...new Set(r.near.map((v) => v.service))].join(' and ')}.`, next: 'Correct whichever one is wrong.' },
+  none: { order: 1, hold: true, tag: 'No visit', tone: 'fail', reason: NOT_FOUND, say: () => 'There is no visit record for this person, service and date.', next: 'Check that the visit happened and was sent. If it did not happen, don\'t bill it.' },
+  notVerified: { order: 1, hold: true, tag: 'Not verified', tone: 'fail', reason: NOT_FOUND, say: (r) => `Verified visits cover ${r.got} of ${u(r.asked)}. ${r.waiting.length === 1 ? 'One visit is' : `${r.waiting.length} visits are`} not verified: ${r.waiting.map((v) => `${usDay(v.date)} ("${v.statusText || 'blank'}"${v.minutes === null ? `, no ${v.start === null ? 'start' : 'end'} time` : ''})`).join(', ')}.`, next: 'Clear the visit, wait until it shows as verified, then bill.' },
+  service: { order: 1, hold: true, tag: 'Different service', tone: 'fail', reason: NOT_FOUND, say: (r) => `The claim says ${r.service}. The visit on ${dates(r.near)} says ${[...new Set(r.near.map((v) => v.service))].join(' and ')}.`, next: 'Correct whichever one is wrong.' },
   provider: { order: 1, hold: true, tag: 'Provider ID', tone: 'fail', reason: 'Provider ID does not match', say: (r) => `The visit is under provider ${r.near[0].provider}, and the claim is under ${r.provider}.`, next: 'Bill under the ID that holds the visit, or have it moved.' },
   person: { order: 1, hold: true, tag: 'Participant ID', tone: 'fail', reason: 'Participant DCN does not match', say: (r) => `The claim has ${r.person}. A visit that otherwise fits has ${r.near[0].person}.${bare(r.person) === bare(r.near[0].person) ? ' Only the zeros in front differ, which a spreadsheet can remove.' : ''}`, next: 'Check the ID on the person\'s card.' },
-  date: { order: 1, hold: true, tag: 'Different date', tone: 'fail', reason: 'Verified Visit not found for the procedure code and date range', say: (r) => `The nearest visit is on ${dates(r.near)}.`, next: 'Check the date. A visit counts for the day it started.' },
+  date: { order: 1, hold: true, tag: 'Different date', tone: 'fail', reason: NOT_FOUND, say: (r) => `The nearest visit is on ${dates(r.near)}.`, next: 'Check the date. A visit counts for the day it started.' },
   units: { order: 1, hold: true, tag: 'Too many units', tone: 'fail', reason: 'Unmatched Units', say: (r) => `The claims ask for ${u(r.asked)}. The verified visits hold ${r.got}, counting only full 15 minutes in each visit.`, next: (r) => (r.spare >= UNIT ? `${r.spare} leftover minutes are free this month. An accrued minutes visit may cover ${u(Math.min(r.asked - r.got, Math.floor(r.spare / UNIT)))}. Otherwise bill ${u(r.got)}.` : `Bill ${u(r.got)}, unless a visit time is wrong.`) },
   double: { order: 1, hold: true, tag: 'Billed twice?', tone: 'fail', reason: 'Unmatched Units', say: (r) => `Two or more claims share these visits. Together they ask for ${u(r.asked)}, and the visits hold ${r.got}.`, next: 'Remove the extra claim.' },
   under: { order: 2, hold: false, tag: 'Bills too little', tone: 'unknown', reason: '', say: (r) => `The visits hold ${u(r.got)}, and the claims ask for ${r.asked}.`, next: 'Check the units. State pages differ on whether a lower number passes.' },
   ready: { order: 3, hold: false, tag: 'Matches', tone: 'pass', reason: '', say: (r) => `${u(r.got)} verified.`, next: '' },
 };
+/** What each service is billed per unit in these claims (the median), to put a dollar value on unbilled units. */
+export function rates(claims) {
+  const per = new Map();
+  for (const c of claims) if (c.amount > 0) per.set(c.service, [...(per.get(c.service) ?? []), c.amount / c.units]);
+  return new Map([...per].map(([s, l]) => { l.sort((a, b) => a - b); return [s, (l[(l.length - 1) >> 1] + l[l.length >> 1]) / 2]; }));
+}
 export const nextOf = (r) => { const n = KINDS[r.kind].next; return typeof n === 'function' ? n(r) : n; };
 export const todo = (results) => results.filter((r) => r.kind !== 'ready').sort((a, b) => KINDS[a.kind].order - KINDS[b.kind].order || a.from.localeCompare(b.from) || (b.amount ?? 0) - (a.amount ?? 0));
 
