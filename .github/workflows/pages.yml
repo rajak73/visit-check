@@ -1,6 +1,9 @@
 name: pages
 on:
-  push:
+  # Publish only once the tests have passed for that commit on main.
+  workflow_run:
+    workflows: [test]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 permissions:
@@ -12,12 +15,15 @@ concurrency:
   cancel-in-progress: true
 jobs:
   deploy:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       # The test workflow already checks that dist/ matches the code, so publish the committed page as is.
       - run: mkdir _site && cp dist/visit-check.html _site/index.html
       - uses: actions/upload-pages-artifact@v3
