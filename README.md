@@ -45,10 +45,10 @@ It also drafts a text to the caregiver with no client details in it.
 
 ## How well it finds mistakes
 
-`npm run simulate` plants mistakes in claims for 300 made-up agencies. All were found, and no good claim was held back. Real exports will be messier, so expect worse.
+`npm run simulate` plants six kinds of mistake in claims for 300 made-up agencies: no visit, a visit that isn't verified, too many units, a different service, a different provider ID, and too few units. All were found, and no good claim was held back. It does not plant a wrong participant ID or date, two claims on the same visits, unbilled visits or a caregiver in two places. Only small hand-made cases in `npm test` check those. Real exports will be messier, so expect worse.
 
 ## Work on it
 
-`npm test` runs 28 checks. `npm run build` makes the single page again. There are no dependencies.
+`npm test` runs the checks. `npm run build` makes the single page again. There are no dependencies.
 
 Sources: [Missouri's claim matching page](https://mmac.mo.gov/evv-phase-ii-claims-validation), [its list of refusal reasons](https://dss.mo.gov/mhd/hot-tips/electronic-visit-verification-claims-validation-hard-launch-begins-april-1-2026) and [the accrued minutes rules](https://knowledge.sandata.com/sandata/Content/Documentation-SD/PayerPrograms/Missouri/SD-PayerProg-MO-Accrued-Minutes-Visits.htm).
