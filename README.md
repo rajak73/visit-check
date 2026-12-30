@@ -8,7 +8,7 @@ Status: second version, 24 December 2026. Missouri only.
 
 ## Use it
 
-Open `dist/visit-check.html` in a browser. Add the claims you plan to send, then your visit export. Each can be a file or a paste. It needs no server and no account. What you paste stays in that browser and is gone when you close the page.
+Open [the live page](https://rajak73.github.io/visit-check/), or `dist/visit-check.html` from a clone, in a browser. Add the claims you plan to send, then your visit export. Each can be a file or a paste. It needs no server and no account. What you paste stays in that browser and is gone when you close the page.
 
 ## Files it reads
 
